@@ -1,0 +1,282 @@
+(() => {
+  const sizes = [
+    "22", "24", "26", "28", "30", "32", "34", "XS",
+    "S", "M", "L", "XL", "2XL", "3XL", "4XL", "5XL",
+    "6XL", "7XL", "8XL", "9XL", "10XL",
+  ];
+  const config = window.TROOPERS_ORDER_CONFIG;
+  const byId = (id) => document.getElementById(id);
+  const adminButton = byId("admin-login");
+  const orderButton = byId("order-button");
+  const orderDialog = byId("order-dialog");
+  const orderStatus = byId("order-status");
+  const total = byId("order-total");
+  const resetButton = byId("reset-order");
+  const downloadButton = byId("download-order");
+  const passwordDialog = byId("password-dialog");
+  const passwordForm = byId("password-form");
+  const passwordInput = byId("admin-password");
+  const passwordStatus = byId("password-status");
+  const passwordSubmit = byId("password-submit");
+
+  let client;
+  let loggedIn = false;
+  let connected = false;
+  let stopConnection;
+  let order;
+  let passwordAction;
+  let maxQuantity;
+  const counters = new Map();
+
+  for (const size of sizes) {
+    const field = byId("size-template").content.firstElementChild.cloneNode(true);
+    const label = field.querySelector("label");
+    const input = field.querySelector("input");
+    const minus = field.querySelector(".size-minus");
+    const plus = field.querySelector(".size-plus");
+
+    input.id = "quantity-" + size;
+    label.htmlFor = input.id;
+    label.textContent = size;
+    minus.setAttribute("aria-label", "Kurangkan saiz " + size);
+    plus.setAttribute("aria-label", "Tambah saiz " + size);
+    minus.addEventListener("click", () => saveQuantity(size, -1, true));
+    plus.addEventListener("click", () => saveQuantity(size, 1, true));
+    const counter = { input, minus, plus, displayed: 0 };
+    function commit() {
+      if (input.disabled || !order) return;
+      const value = input.value === "" ? 0 : input.valueAsNumber;
+      if (!Number.isInteger(value) || value < 0 || value > maxQuantity) {
+        counter.displayed = order.quantities[size] ?? 0;
+        input.value = String(counter.displayed);
+        setStatus(orderStatus, "Masukkan kuantiti nombor bulat yang sah.", true);
+        return;
+      }
+      if (value !== counter.displayed) {
+        counter.displayed = value;
+        saveQuantity(size, value, false);
+      }
+    }
+    input.addEventListener("change", commit);
+    input.addEventListener("blur", commit);
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      commit();
+      input.blur();
+    });
+    counters.set(size, counter);
+    byId("size-grid").append(field);
+  }
+
+  function setStatus(element, message, isError = false) {
+    element.textContent = message;
+    element.hidden = !message;
+    element.toggleAttribute("data-error", isError);
+  }
+
+  function updateAdminButtons() {
+    adminButton.textContent = loggedIn ? "Admin Logout" : "Admin Login";
+    orderButton.hidden = !loggedIn;
+  }
+
+  function openPasswordPrompt(action) {
+    passwordAction = action;
+    const isReset = action === "reset";
+    byId("password-title").textContent = isReset ? "Reset order" : "Admin Login";
+    const description = byId("password-description");
+    description.hidden = !isReset;
+    description.textContent = isReset ? "Kosongkan semua kuantiti untuk " + order.jobName + "." : "";
+    passwordSubmit.textContent = isReset ? "Reset kuantiti" : "Login";
+    passwordInput.value = "";
+    setStatus(passwordStatus, "");
+    passwordDialog.showModal();
+  }
+
+  function renderOrder() {
+    if (!order) return;
+    const editable = order.loaded && connected;
+    let sum = 0;
+    for (const [size, counter] of counters) {
+      const quantity = order.quantities[size] ?? 0;
+      sum += quantity;
+      if (document.activeElement !== counter.input || !editable) {
+        counter.input.value = String(quantity);
+        counter.displayed = quantity;
+      }
+      counter.input.disabled = !editable;
+      counter.input.max = maxQuantity;
+      counter.minus.disabled = !editable || quantity === 0;
+      counter.plus.disabled = !editable || quantity >= maxQuantity;
+    }
+    total.textContent = String(sum);
+    resetButton.disabled = !editable || order.pending > 0 || sum === 0;
+    downloadButton.disabled = !editable || order.pending > 0 || order.exporting;
+
+    if (order.error) setStatus(orderStatus, order.error, true);
+    else if (order.pending > 0) setStatus(orderStatus, "Menyimpan perubahan…");
+    else if (!connected) setStatus(orderStatus, "Menunggu sambungan Firebase…");
+    else if (!order.loaded) setStatus(orderStatus, "Memuatkan senarai saiz…");
+    else setStatus(orderStatus, "Disimpan di Firebase.");
+  }
+
+  async function saveQuantity(size, value, isDelta) {
+    const selected = order;
+    if (!loggedIn || !selected?.loaded || !connected) return;
+
+    selected.pending += 1;
+    selected.error = "";
+    renderOrder();
+    try {
+      await client.saveSize(selected.key, selected.jobName, size, value, isDelta);
+    } catch {
+      if (!isDelta && order === selected) counters.get(size).input.value = String(selected.quantities[size] ?? 0);
+      selected.error = "Kuantiti tak dapat disimpan. Cuba lagi.";
+    } finally {
+      selected.pending -= 1;
+      if (order === selected) renderOrder();
+    }
+  }
+
+  adminButton.addEventListener("click", async () => {
+    if (!loggedIn) {
+      openPasswordPrompt("login");
+      return;
+    }
+    adminButton.disabled = true;
+    try {
+      await client.logout();
+      loggedIn = false;
+      connected = false;
+      stopConnection?.();
+      updateAdminButtons();
+    } finally {
+      adminButton.disabled = false;
+    }
+  });
+
+  passwordForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (passwordSubmit.disabled) return;
+    if (!config?.firebase?.apiKey || !config.firebase.databaseURL || !config.adminUid || !config.adminEmail) {
+      setStatus(passwordStatus, "Sambungan Firebase katalog belum disediakan.", true);
+      return;
+    }
+
+    passwordSubmit.disabled = true;
+    const password = passwordInput.value;
+    passwordInput.value = "";
+    setStatus(passwordStatus, "Mengesahkan kata laluan…");
+
+    try {
+      if (passwordAction === "login") {
+        if (!client) {
+          const firebase = await import("./order-firebase.js");
+          maxQuantity = firebase.MAX_QUANTITY;
+          client = firebase.connectOrders(config);
+        }
+        await client.login(password);
+        loggedIn = true;
+        updateAdminButtons();
+        stopConnection = client.watchConnection((online) => {
+          connected = online;
+          renderOrder();
+        });
+      } else {
+        if (!order?.loaded || !connected || order.pending) {
+          setStatus(passwordStatus, "Tunggu sambungan dan simpanan selesai dahulu.", true);
+          return;
+        }
+        await client.reset(order.key, password);
+        order.error = "";
+        renderOrder();
+      }
+      passwordDialog.close();
+    } catch (error) {
+      const badPassword = [
+        "auth/invalid-credential", "auth/wrong-password", "auth/invalid-login-credentials",
+      ].includes(error.code);
+      const message = badPassword
+        ? "Kata laluan salah."
+        : "Pengesahan Firebase tak berjaya. Semak sambungan atau konfigurasi admin.";
+      setStatus(passwordStatus, message, true);
+      passwordInput.focus();
+    } finally {
+      passwordSubmit.disabled = false;
+    }
+  });
+
+  orderButton.addEventListener("click", async () => {
+    if (!loggedIn || orderDialog.open) return;
+    const image = byId("design-image").getAttribute("src");
+    const jobName = byId("design-title").textContent;
+    order?.unsubscribe?.();
+    order = { image, jobName, pending: 0, quantities: {}, loaded: false };
+    const selected = order;
+    byId("order-job").textContent = jobName;
+    renderOrder();
+    orderDialog.showModal();
+    try {
+      const bytes = new TextEncoder().encode(image);
+      const digest = await crypto.subtle.digest("SHA-256", bytes);
+      selected.key = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      if (order !== selected) return;
+
+      selected.unsubscribe = client.watchOrder(selected.key, (quantities) => {
+        if (order !== selected) return;
+        selected.quantities = quantities;
+        selected.loaded = true;
+        renderOrder();
+      }, () => {
+        if (order !== selected) return;
+        selected.loaded = false;
+        selected.error = "Order tak dapat dibaca. Semak akses Firebase untuk admin.";
+        renderOrder();
+      });
+    } catch {
+      if (order === selected) {
+        selected.error = "Tak dapat buka order. Gunakan link katalog HTTPS.";
+        renderOrder();
+      }
+    }
+  });
+
+  orderDialog.addEventListener("close", () => {
+    if (orderDialog.open) return;
+    order?.unsubscribe?.();
+    order = undefined;
+  });
+
+  resetButton.addEventListener("click", () => openPasswordPrompt("reset"));
+  downloadButton.addEventListener("click", async () => {
+    if (!order?.loaded || !connected || order.pending) return;
+    const selected = order;
+    const rows = sizes.map((size) => [size, selected.quantities[size] ?? 0]);
+    selected.exporting = true;
+    selected.error = "";
+    renderOrder();
+    try {
+      const { downloadSizingWorkbook } = await import("./order-excel.js");
+      if (order !== selected) return;
+      await downloadSizingWorkbook(selected.jobName, rows, byId("design-image"));
+    } catch {
+      selected.error = "Excel tak dapat dijana. Pastikan gambar design boleh dimuatkan.";
+    } finally {
+      selected.exporting = false;
+      if (order === selected) renderOrder();
+    }
+  });
+
+  for (const button of document.querySelectorAll("[data-close-dialog]")) {
+    button.addEventListener("click", () => {
+      const target = byId(button.dataset.closeDialog);
+      if (target !== passwordDialog || !passwordSubmit.disabled) target.close();
+    });
+  }
+
+  passwordDialog.addEventListener("cancel", (event) => {
+    if (passwordSubmit.disabled) event.preventDefault();
+  });
+
+  adminButton.hidden = false;
+})();

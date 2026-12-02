@@ -9,7 +9,10 @@
   <link rel="stylesheet" href="assets/style.css">
   <script src="config.js" defer></script>
   <script src="catalog-data.js" defer></script>
-  <script src="assets/catalog.js" defer></script>
+  <link rel="stylesheet" href="assets/order-admin.css">
+  <script src="assets/catalog-page.js" defer></script>
+  <script src="assets/order-config.js" defer></script>
+  <script src="assets/order-admin.js?v=1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#katalog">Langkau ke katalog</a>
@@ -22,6 +25,7 @@
       </a>
       <nav aria-label="Navigasi utama">
         <a class="nav-link" href="#katalog">Koleksi</a>
+        <button class="action admin-secondary" id="admin-login" type="button" hidden>Admin Login</button>
       </nav>
     </div>
   </header>
@@ -34,13 +38,9 @@
           <p>Katalog Khas Tuan Ismail x Aqila x Aizad</p>
           <a class="action primary" href="#katalog">Lihat koleksi</a>
         </div>
-        <button class="hero-feature" id="hero-feature" type="button" aria-label="Lihat design pilihan" hidden>
-          <img id="hero-image" alt="" fetchpriority="high">
-          <span class="feature-caption">
-            <strong id="hero-name"></strong>
-            <span class="sample-tag" id="hero-sample" hidden>Mockup contoh</span>
-          </span>
-        </button>
+        <figure class="hero-logo" id="hero-logo" hidden>
+          <img id="hero-logo-image" alt="Logo koleksi">
+        </figure>
       </div>
     </section>
 
@@ -71,10 +71,53 @@
         <span class="sample-tag" id="design-sample" hidden>Mockup contoh</span>
         <h2 id="design-title"></h2>
         <a class="action primary" id="whatsapp-link" target="_blank" rel="noopener noreferrer" hidden>Mesej Customer Service</a>
+        <button class="action admin-secondary" id="order-button" type="button" hidden>Order</button>
         <p class="dialog-note" id="dialog-note"></p>
       </div>
     </div>
   </dialog>
+
+  <dialog class="admin-dialog" id="order-dialog" aria-labelledby="order-job">
+    <div class="admin-panel">
+      <button class="close-button" type="button" data-close-dialog="order-dialog" aria-label="Tutup order" autofocus>×</button>
+      <header class="order-heading">
+        <p>JOB NAME</p>
+        <h2 id="order-job"></h2>
+      </header>
+      <div class="order-grid" id="size-grid" role="group" aria-label="Kuantiti ikut saiz"></div>
+      <p class="order-status" id="order-status" role="status"></p>
+      <footer class="order-footer">
+        <p>Jumlah <strong id="order-total">0</strong></p>
+        <div class="order-actions">
+          <button class="action admin-secondary" id="reset-order" type="button">Reset</button>
+          <button class="action primary" id="download-order" type="button">Muat turun Excel</button>
+        </div>
+      </footer>
+    </div>
+  </dialog>
+
+  <dialog class="admin-dialog password-dialog" id="password-dialog" aria-labelledby="password-title">
+    <form class="admin-panel" id="password-form">
+      <button class="close-button" type="button" data-close-dialog="password-dialog" aria-label="Tutup dialog kata laluan">×</button>
+      <h2 id="password-title">Admin Login</h2>
+      <p id="password-description" hidden></p>
+      <label for="admin-password">Kata laluan</label>
+      <input id="admin-password" type="password" autocomplete="current-password" required autofocus>
+      <p class="order-status" id="password-status" role="alert" hidden></p>
+      <button class="action primary" type="submit" id="password-submit">Login</button>
+    </form>
+  </dialog>
+
+  <template id="size-template">
+    <div class="size-counter">
+      <label></label>
+      <div class="size-input">
+        <button type="button" class="size-minus">−</button>
+        <input type="number" min="0" step="1" inputmode="numeric" value="0">
+        <button type="button" class="size-plus">+</button>
+      </div>
+    </div>
+  </template>
 
   <template id="product-template">
     <button class="product" type="button">
