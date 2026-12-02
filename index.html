@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ms">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101014">
+  <meta name="description" content="Lihat katalog design baju dan hubungi Customer Service di WhatsApp.">
+  <title>Katalog Baju</title>
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="config.js" defer></script>
+  <script src="catalog-data.js" defer></script>
+  <script src="assets/catalog.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#katalog">Langkau ke katalog</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="./index.html">
+        <span class="brand-mark" id="brand-mark" aria-hidden="true"></span>
+        <img class="brand-logo" id="brand-logo" alt="" hidden>
+        <span id="brand-name">Katalog Baju</span>
+      </a>
+      <nav aria-label="Navigasi utama">
+        <a class="nav-link" href="#katalog">Koleksi</a>
+      </nav>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="shell hero-inner">
+        <div class="hero-copy">
+          <h1 id="hero-title">Katalog<br>design <em>baju.</em></h1>
+          <p>Pilih design yang awak suka dan mesej Customer Service di WhatsApp.</p>
+          <a class="action primary" href="#katalog">Lihat koleksi</a>
+        </div>
+        <button class="hero-feature" id="hero-feature" type="button" aria-label="Lihat design pilihan" hidden>
+          <img id="hero-image" alt="" fetchpriority="high">
+          <span class="feature-caption">
+            <strong id="hero-name"></strong>
+            <span class="sample-tag" id="hero-sample" hidden>Mockup contoh</span>
+          </span>
+        </button>
+      </div>
+    </section>
+
+    <section class="catalog shell" id="katalog" aria-labelledby="catalog-title">
+      <div class="catalog-header">
+        <h2 id="catalog-title">Koleksi design</h2>
+        <label class="search" hidden>
+          <span class="search-icon" aria-hidden="true"></span>
+          <span class="visually-hidden">Cari design</span>
+          <input id="search" type="search" placeholder="Cari design…" autocomplete="off">
+        </label>
+      </div>
+      <p class="empty" id="catalog-status" role="status" hidden></p>
+      <noscript><p class="empty">Aktifkan JavaScript untuk melihat koleksi.</p></noscript>
+      <div class="product-grid" id="product-grid"></div>
+    </section>
+  </main>
+
+  <dialog id="design-dialog" aria-labelledby="design-title">
+    <div class="dialog-inner">
+      <button class="close-button" id="close-dialog" type="button" aria-label="Tutup butiran design" autofocus>
+        <span aria-hidden="true">×</span>
+      </button>
+      <div class="dialog-image">
+        <img id="design-image" alt="">
+      </div>
+      <div class="dialog-copy">
+        <span class="sample-tag" id="design-sample" hidden>Mockup contoh</span>
+        <h2 id="design-title"></h2>
+        <a class="action primary" id="whatsapp-link" target="_blank" rel="noopener noreferrer" hidden>Mesej Customer Service</a>
+        <p class="dialog-note" id="dialog-note"></p>
+      </div>
+    </div>
+  </dialog>
+
+  <template id="product-template">
+    <button class="product" type="button">
+      <span class="product-image"><img alt="" loading="lazy" decoding="async"></span>
+      <span class="product-copy">
+        <span class="sample-tag" hidden>Mockup contoh</span>
+        <strong class="product-name"></strong>
+        <span class="product-action">Lihat design</span>
+      </span>
+    </button>
+  </template>
+</body>
+</html>
