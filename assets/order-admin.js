@@ -12,6 +12,10 @@
   const cartDialog = byId("cart-dialog");
   const cartCount = byId("cart-count");
   const cartList = byId("cart-list");
+  const cartJobList = byId("cart-job-list");
+  const cartJobPanel = byId("cart-job-panel");
+  const cartBack = byId("cart-back");
+  const downloadCartJob = byId("download-cart-job");
   const orderDialog = byId("order-dialog");
   const orderStatus = byId("order-status");
   const total = byId("order-total");
@@ -29,6 +33,7 @@
   let stopConnection;
   let order;
   let cart;
+  let cartJob;
   let passwordAction;
   let maxQuantity;
   const counters = new Map();
@@ -93,67 +98,98 @@
 
   function renderCart() {
     if (!cart) return;
-    let orderCount = 0;
+    let jobCount = 0;
     let quantity = 0;
-    let loading = false;
-    let failed = false;
 
-    for (const entry of cart) {
-      entry.row.hidden = entry.quantity === 0;
-      if (entry.quantity > 0) {
-        orderCount += 1;
-        quantity += entry.quantity;
+    for (const job of cart) {
+      job.active = job.entries.filter((entry) => entry.quantity > 0);
+      job.quantity = job.active.reduce((sum, entry) => sum + entry.quantity, 0);
+      job.row.hidden = !job.active.length;
+      job.label.textContent = job.quantity + " helai";
+      job.detail.textContent = job.active.length + " jenis baju";
+      if (job.active.length) jobCount += 1;
+      quantity += job.quantity;
+      for (const entry of job.entries) {
+        entry.row.hidden = entry.quantity === 0;
         entry.label.textContent = entry.quantity + " helai";
       }
-      loading ||= !entry.ready;
-      failed ||= entry.failed;
     }
 
-    cartCount.textContent = String(quantity);
-    cartCount.hidden = quantity === 0;
-    byId("cart-summary").textContent = orderCount
-      ? orderCount + " order · " + quantity + " helai"
-      : "";
+    cartCount.textContent = String(jobCount);
+    cartCount.hidden = jobCount === 0;
+
+    const entries = (cartJob ? [cartJob] : cart).flatMap((job) => job.entries);
+    const loading = entries.some((entry) => !entry.ready);
+    const failed = entries.some((entry) => entry.failed);
     const status = byId("cart-status");
-    if (!connected) setStatus(status, "Menunggu sambungan Firebase…");
+    if (cartJob?.exportError) setStatus(status, cartJob.exportError, true);
+    else if (cartJob?.exporting) setStatus(status, "Menjana Excel…");
+    else if (!connected) setStatus(status, "Menunggu sambungan Firebase…");
     else if (loading) setStatus(status, "Memuatkan cart…");
     else if (failed) setStatus(status, "Ada order yang tak dapat dibaca.", true);
-    else setStatus(status, orderCount ? "" : "Belum ada kuantiti dalam cart.");
+    else if (cartJob && !cartJob.active.length) setStatus(status, "Job ini belum ada kuantiti.");
+    else setStatus(status, jobCount ? "" : "Belum ada kuantiti dalam cart.");
+
+    byId("cart-summary").textContent = cartJob
+      ? cartJob.active.length + " jenis baju · " + cartJob.quantity + " helai"
+      : jobCount ? jobCount + " job · " + quantity + " helai" : "";
+    downloadCartJob.disabled = !connected || loading || failed || !cartJob?.active.length || cartJob.exporting;
+  }
+
+  function showCartJob(job) {
+    cartJob = job;
+    byId("cart-title").textContent = job?.design.name ?? "Cart";
+    cartList.hidden = !!job;
+    cartJobPanel.hidden = !job;
+    cartJobList.replaceChildren(...(job?.entries.map((entry) => entry.row) ?? []));
+    renderCart();
+    if (job) cartBack.focus();
   }
 
   function watchCart() {
-    const template = byId("cart-template");
-    const entries = (window.CATALOG?.designs ?? []).flatMap((design) =>
-      designVariants(design).map((variant) => {
-        const row = template.content.firstElementChild.cloneNode(true);
-        row.querySelector(".cart-name").textContent = design.name;
-        row.querySelector(".cart-shirt-type").textContent = variant.label;
-        row.addEventListener("click", () => {
+    const template = byId("cart-template").content.firstElementChild;
+    const jobs = (window.CATALOG?.designs ?? []).map((design) => {
+      const row = template.cloneNode(true);
+      row.querySelector(".cart-name").textContent = design.name;
+      const job = {
+        design, row, label: row.querySelector(".cart-quantity"),
+        detail: row.querySelector(".cart-shirt-type"), entries: [],
+      };
+      row.addEventListener("click", () => showCartJob(job));
+
+      for (const variant of designVariants(design)) {
+        const typeRow = template.cloneNode(true);
+        typeRow.querySelector(".cart-name").textContent = variant.label;
+        typeRow.querySelector(".cart-shirt-type").remove();
+        typeRow.addEventListener("click", () => {
           cartDialog.close();
           showDesign(design, variant.id);
           orderButton.click();
         });
-        return {
-          image: variant.image, row, label: row.querySelector(".cart-quantity"),
-          quantity: 0, ready: false, failed: false,
-        };
-      })
-    );
-    cart = entries;
-    cartList.replaceChildren(...entries.map((entry) => entry.row));
-    renderCart();
+        job.entries.push({
+          variant, row: typeRow, label: typeRow.querySelector(".cart-quantity"),
+          quantities: {}, quantity: 0, ready: false, failed: false,
+        });
+      }
+      return job;
+    });
 
-    for (const entry of entries) {
+    cart = jobs;
+    cartList.replaceChildren(...jobs.map((job) => job.row));
+    showCartJob(undefined);
+
+    for (const entry of jobs.flatMap((job) => job.entries)) {
       const fail = () => {
-        if (cart !== entries) return;
+        if (cart !== jobs) return;
         entry.ready = true;
         entry.failed = true;
         renderCart();
       };
-      orderKey(entry.image).then((key) => {
-        if (cart !== entries) return;
+      orderKey(entry.variant.image).then((key) => {
+        if (cart !== jobs) return;
         entry.unsubscribe = client.watchOrder(key, (quantities) => {
-          if (cart !== entries) return;
+          if (cart !== jobs) return;
+          entry.quantities = quantities;
           entry.quantity = sizes.reduce((sum, size) => sum + (quantities[size] ?? 0), 0);
           entry.ready = true;
           entry.failed = false;
@@ -164,14 +200,48 @@
   }
 
   function stopCart() {
-    for (const entry of cart ?? []) entry.unsubscribe?.();
+    for (const job of cart ?? []) {
+      for (const entry of job.entries) entry.unsubscribe?.();
+    }
     cart = undefined;
+    cartJob = undefined;
     cartCount.hidden = true;
     cartList.replaceChildren();
+    cartJobList.replaceChildren();
   }
 
   cartButton.addEventListener("click", () => {
-    if (loggedIn) cartDialog.showModal();
+    if (!loggedIn) return;
+    showCartJob(undefined);
+    cartDialog.showModal();
+  });
+
+  cartBack.addEventListener("click", () => {
+    const previous = cartJob?.row;
+    showCartJob(undefined);
+    if (previous && !previous.hidden) previous.focus();
+  });
+
+  downloadCartJob.addEventListener("click", async () => {
+    if (!cartJob || downloadCartJob.disabled) return;
+    const job = cartJob;
+    const orders = job.active.map(({variant, quantities}) => ({
+      shirtType: variant.label, image: variant.image,
+      rows: sizes.map((size) => [size, quantities[size] ?? 0]),
+    }));
+    job.exportError = "";
+    job.exporting = true;
+    renderCart();
+
+    try {
+      const { downloadCartSizingWorkbook } = await import("./order-excel.js?v=3");
+      await downloadCartSizingWorkbook(job.design.name, orders);
+    } catch {
+      job.exportError = "Excel tak dapat dijana. Pastikan gambar bagi setiap jenis boleh dimuatkan.";
+    } finally {
+      job.exporting = false;
+      renderCart();
+    }
   });
 
   function openPasswordPrompt(action) {
@@ -353,7 +423,7 @@
     selected.error = "";
     renderOrder();
     try {
-      const { downloadSizingWorkbook } = await import("./order-excel.js?v=2");
+      const { downloadSizingWorkbook } = await import("./order-excel.js?v=3");
       if (order !== selected) return;
       await downloadSizingWorkbook(selected.jobName, rows, byId("design-image"), selected.shirtType);
     } catch {

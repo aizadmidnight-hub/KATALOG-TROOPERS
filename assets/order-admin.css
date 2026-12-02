@@ -156,3 +156,6 @@
 .cart-design { min-width: 0; display: grid; gap: 4px; }
 .cart-shirt-type { font-size: .8125rem; color: var(--muted); }
 .order-heading .order-shirt-type { margin: 6px 0 0; }
+
+.cart-job-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
+.cart-item strong, .cart-name, #cart-title { overflow-wrap: anywhere; }

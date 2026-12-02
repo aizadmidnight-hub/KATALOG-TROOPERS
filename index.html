@@ -9,10 +9,10 @@
   <link rel="stylesheet" href="assets/style.css">
   <script src="config.js" defer></script>
   <script src="catalog-data.js" defer></script>
-  <link rel="stylesheet" href="assets/order-admin.css?v=3">
+  <link rel="stylesheet" href="assets/order-admin.css?v=4">
   <script src="assets/catalog-page.js?v=2" defer></script>
   <script src="assets/order-config.js" defer></script>
-  <script src="assets/order-admin.js?v=3" defer></script>
+  <script src="assets/order-admin.js?v=4" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#katalog">Langkau ke katalog</a>
@@ -93,6 +93,13 @@
       </header>
       <p class="order-status" id="cart-status" role="status"></p>
       <div class="cart-list" id="cart-list"></div>
+      <div id="cart-job-panel" hidden>
+        <div class="cart-list" id="cart-job-list"></div>
+        <footer class="cart-job-actions">
+          <button class="action admin-secondary" id="cart-back" type="button">Kembali ke Cart</button>
+          <button class="action primary" id="download-cart-job" type="button">Muat turun Excel</button>
+        </footer>
+      </div>
     </div>
   </dialog>
 

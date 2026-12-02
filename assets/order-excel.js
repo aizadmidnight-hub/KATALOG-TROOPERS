@@ -82,24 +82,80 @@ function zip(parts) {
   return new Blob([...files, ...directory, end], { type: workbookType });
 }
 
-export function createSizingWorkbook(jobName, rows, picture, shirtType) {
-  const total = rows.reduce((sum, [, quantity]) => sum + quantity, 0);
-  const table = [["JOB NAME", jobName], ["JENIS BAJU", shirtType], ["SAIZ", "KUANTITI"], ...rows, ["JUMLAH", total]];
-  const sheetRows = table.map(([label, value], index) => {
+const styles = '<styleSheet xmlns="' + spreadsheet + '">'
+      + '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts>'
+      + '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFAC132A"/><bgColor indexed="64"/></patternFill></fill></fills>'
+      + '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
+      + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+      + '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'
+      + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+
+function worksheet(rows, widths, picture) {
+  const sheetRows = rows.map((values, index) => {
     const row = index + 1;
-    const style = index === 0 || index === 2 || index === table.length - 1 ? 1 : 0;
-    return '<row r="' + row + '">' + cell("A" + row, label, style) + cell("B" + row, value, style) + '</row>';
+    const style = index === 0 || index === 2 || index === rows.length - 1 ? 1 : 0;
+    const columns = values.map((value, column) => cell(String.fromCharCode(65 + column) + row, value, style));
+    return '<row r="' + row + '">' + columns.join("") + '</row>';
   }).join("");
+  const columns = widths.map((width, index) => {
+    const n = index + 1;
+    return '<col min="' + n + '" max="' + n + '" width="' + width + '" customWidth="1"/>';
+  }).join("");
+
+  return '<worksheet xmlns="' + spreadsheet + '" xmlns:r="' + office + '">'
+    + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols>' + columns + '</cols><sheetData>' + sheetRows + '</sheetData>'
+    + '<pageSetup orientation="landscape" fitToWidth="1" fitToHeight="1"/>'
+    + (picture ? '<drawing r:id="rId1"/>' : '') + '</worksheet>';
+}
+
+function drawing(picture) {
   const scale = Math.min(450 / picture.width, 375 / picture.height);
   const width = Math.round(picture.width * scale * 9525);
   const height = Math.round(picture.height * scale * 9525);
   const dimension = '<xdr:ext cx="' + width + '" cy="' + height + '"/>';
+  return '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="' + office + '">'
+    + '<xdr:oneCellAnchor><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>'
+    + dimension + '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="Gambar design"/><xdr:cNvPicPr/></xdr:nvPicPr>'
+    + '<xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
+    + '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>';
+}
+
+function workbook(sheets) {
   const manifest = {
     "/xl/workbook.xml": "spreadsheetml.sheet.main",
-    "/xl/worksheets/sheet1.xml": "spreadsheetml.worksheet",
     "/xl/styles.xml": "spreadsheetml.styles",
-    "/xl/drawings/drawing1.xml": "drawing",
   };
+  const parts = {
+    "_rels/.rels": relationships([["rId1", "officeDocument", "xl/workbook.xml"]]),
+    "xl/styles.xml": styles,
+  };
+  const sheetTags = [];
+  const workbookLinks = [];
+
+  for (const [index, sheet] of sheets.entries()) {
+    const n = index + 1;
+    const id = "rId" + n;
+    const sheetPath = "xl/worksheets/sheet" + n + ".xml";
+    const sheetName = escapeXml(sheet.name).replaceAll('"', '&quot;');
+    sheetTags.push('<sheet name="' + sheetName + '" sheetId="' + n + '" r:id="' + id + '"/>');
+    workbookLinks.push([id, "worksheet", "worksheets/sheet" + n + ".xml"]);
+    manifest["/" + sheetPath] = "spreadsheetml.worksheet";
+    parts[sheetPath] = worksheet(sheet.rows, sheet.widths, sheet.picture);
+    if (!sheet.picture) continue;
+
+    const drawingName = "drawing" + n + ".xml";
+    const drawingPath = "xl/drawings/" + drawingName;
+    const imageName = "design" + n + ".png";
+    manifest["/" + drawingPath] = "drawing";
+    parts["xl/worksheets/_rels/sheet" + n + ".xml.rels"] = relationships([["rId1", "drawing", "../drawings/" + drawingName]]);
+    parts[drawingPath] = drawing(sheet.picture);
+    parts["xl/drawings/_rels/" + drawingName + ".rels"] = relationships([["rId1", "image", "../media/" + imageName]]);
+    parts["xl/media/" + imageName] = sheet.picture.bytes;
+  }
+
+  workbookLinks.push(["rId" + (sheets.length + 1), "styles", "styles.xml"]);
+  parts["xl/workbook.xml"] = '<workbook xmlns="' + spreadsheet + '" xmlns:r="' + office + '"><sheets>' + sheetTags.join("") + '</sheets></workbook>';
+  parts["xl/_rels/workbook.xml.rels"] = relationships(workbookLinks);
   const contentTypes = Object.entries(manifest).map(([part, type]) =>
     '<Override PartName="' + part + '" ContentType="application/vnd.openxmlformats-officedocument.' + type + '+xml"/>'
   ).join("");
@@ -108,31 +164,48 @@ export function createSizingWorkbook(jobName, rows, picture, shirtType) {
     "[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
       + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>'
       + contentTypes + '</Types>',
-    "_rels/.rels": relationships([["rId1", "officeDocument", "xl/workbook.xml"]]),
-    "xl/workbook.xml": '<workbook xmlns="' + spreadsheet + '" xmlns:r="' + office + '"><sheets><sheet name="Sizing List" sheetId="1" r:id="rId1"/></sheets></workbook>',
-    "xl/_rels/workbook.xml.rels": relationships([["rId1", "worksheet", "worksheets/sheet1.xml"], ["rId2", "styles", "styles.xml"]]),
-    "xl/styles.xml": '<styleSheet xmlns="' + spreadsheet + '">'
-      + '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><color rgb="FFFFFFFF"/><sz val="11"/><name val="Calibri"/></font></fonts>'
-      + '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFAC132A"/><bgColor indexed="64"/></patternFill></fill></fills>'
-      + '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
-      + '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-      + '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/></cellXfs>'
-      + '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
-    "xl/worksheets/sheet1.xml": '<worksheet xmlns="' + spreadsheet + '" xmlns:r="' + office + '">'
-      + '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><cols><col min="1" max="1" width="14" customWidth="1"/><col min="2" max="2" width="29" customWidth="1"/><col min="3" max="3" width="3" customWidth="1"/></cols>'
-      + '<sheetData>' + sheetRows + '</sheetData><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="1"/><drawing r:id="rId1"/></worksheet>',
-    "xl/worksheets/_rels/sheet1.xml.rels": relationships([["rId1", "drawing", "../drawings/drawing1.xml"]]),
-    "xl/drawings/drawing1.xml": '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="' + office + '">'
-      + '<xdr:oneCellAnchor><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>'
-      + dimension + '<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="1" name="Gambar design"/><xdr:cNvPicPr/></xdr:nvPicPr>'
-      + '<xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>'
-      + '<xdr:spPr><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>',
-    "xl/drawings/_rels/drawing1.xml.rels": relationships([["rId1", "image", "../media/design.png"]]),
-    "xl/media/design.png": picture.bytes,
+    ...parts,
   });
 }
 
-export async function downloadSizingWorkbook(jobName, rows, image, shirtType) {
+function sumQuantities(values) {
+  return values.reduce((sum, quantity) => sum + quantity, 0);
+}
+
+function typeSheet(jobName, rows, picture, shirtType, name = shirtType) {
+  return {
+    name, picture, widths: [14, 29, 3],
+    rows: [["JOB NAME", jobName], ["JENIS BAJU", shirtType], ["SAIZ", "KUANTITI"], ...rows, ["JUMLAH", sumQuantities(rows.map(([, quantity]) => quantity))]],
+  };
+}
+
+export function createSizingWorkbook(jobName, rows, picture, shirtType) {
+  return workbook([typeSheet(jobName, rows, picture, shirtType, "Sizing List")]);
+}
+
+export function createCartSizingWorkbook(jobName, orders) {
+  const allSizes = [...new Set(orders.flatMap((order) => order.rows.map(([size]) => size)))];
+  const quantities = orders.map((order) => new Map(order.rows));
+  const combinedRows = allSizes.map((size) => {
+    const values = quantities.map((type) => type.get(size) ?? 0);
+    return [size, ...values, sumQuantities(values)];
+  });
+  const totals = orders.map((order) => sumQuantities(order.rows.map(([, quantity]) => quantity)));
+  const summary = {
+    name: "Ringkasan",
+    widths: [14, ...orders.map(() => 29), 14],
+    rows: [
+      ["JOB NAME", jobName],
+      ["", ""],
+      ["SAIZ", ...orders.map((order) => order.shirtType), "JUMLAH"],
+      ...combinedRows,
+      ["JUMLAH", ...totals, sumQuantities(totals)],
+    ],
+  };
+  return workbook([summary, ...orders.map((order) => typeSheet(jobName, order.rows, order.picture, order.shirtType))]);
+}
+
+async function capturePicture(image) {
   const source = image.src;
   await image.decode();
   if (image.src !== source || !image.naturalWidth || !image.naturalHeight) {
@@ -146,18 +219,31 @@ export async function downloadSizingWorkbook(jobName, rows, image, shirtType) {
   const png = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!png) throw new Error("Gambar design tidak tersedia.");
 
-  const workbook = createSizingWorkbook(jobName, rows, {
-    width: canvas.width,
-    height: canvas.height,
-    bytes: new Uint8Array(await png.arrayBuffer()),
-  }, shirtType);
+  return { width: canvas.width, height: canvas.height, bytes: new Uint8Array(await png.arrayBuffer()) };
+}
+
+function downloadWorkbook(file, jobName, suffix) {
   const fileName = jobName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").trim().slice(0, 100) || "Katalog";
-  const url = URL.createObjectURL(workbook);
+  const url = URL.createObjectURL(file);
   const link = document.createElement("a");
   link.href = url;
-  link.download = fileName + " - " + shirtType + " - Sizing List.xlsx";
+  link.download = fileName + " - " + suffix + ".xlsx";
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+export async function downloadSizingWorkbook(jobName, rows, image, shirtType) {
+  const picture = await capturePicture(image);
+  downloadWorkbook(createSizingWorkbook(jobName, rows, picture, shirtType), jobName, shirtType + " - Sizing List");
+}
+
+export async function downloadCartSizingWorkbook(jobName, orders) {
+  const withPictures = await Promise.all(orders.map(async (order) => {
+    const image = new Image();
+    image.src = order.image;
+    return { ...order, picture: await capturePicture(image) };
+  }));
+  downloadWorkbook(createCartSizingWorkbook(jobName, withPictures), jobName, "Sizing List");
 }
