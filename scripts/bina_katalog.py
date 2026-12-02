@@ -1,4 +1,4 @@
-"""Build the static GitHub Pages website and derive the catalog from image filenames."""
+"""Build GitHub Pages and group the shirt images by design and shirt type."""
 
 import json
 import re
@@ -9,6 +9,12 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "dist"
 IMAGE_EXTENSIONS = {".avif", ".gif", ".jpeg", ".jpg", ".png", ".webp"}
+SHIRT_FOLDERS = {
+    "collar-short-sleeve": "images",
+    "collar-long-sleeve": "images/collar-long-sleeve",
+    "round-neck-short-sleeve": "images/round-neck-short-sleeve",
+    "round-neck-long-sleeve": "images/round-neck-long-sleeve",
+}
 EXAMPLE = {
     "name": "PRISON FIGHTER 2027",
     "image": "assets/contoh-prison-fighter-2027.jpg",
@@ -16,9 +22,44 @@ EXAMPLE = {
 }
 
 
-def catalog_item(image):
-    title = re.sub(r"[-_\s]+", " ", image.stem).strip()
-    return {"name": (title or image.stem).upper(), "image": f"images/{quote(image.name)}"}
+def list_images(directory):
+    if not directory.is_dir() or directory.is_symlink():
+        return []
+    return sorted(
+        (
+            path
+            for path in directory.iterdir()
+            if not path.name.startswith(".")
+            and path.suffix.lower() in IMAGE_EXTENSIONS
+            and path.is_file()
+            and not path.is_symlink()
+        ),
+        key=lambda path: (path.name.casefold(), path.name),
+    )
+
+
+def catalog_item(name, image):
+    title = re.sub(r"[-_\s]+", " ", name).strip()
+    return {"name": (title or name).upper(), "image": image, "variants": {}}
+
+
+def build_catalog():
+    designs = {}
+    for shirt_type, folder in SHIRT_FOLDERS.items():
+        for image in list_images(ROOT / folder):
+            relative_path = image.relative_to(ROOT)
+            image_url = quote(relative_path.as_posix())
+            key = image.stem.casefold()
+            item = designs.get(key)
+            if item is None:
+                item = catalog_item(image.stem, image_url)
+                designs[key] = item
+            destination = OUTPUT / relative_path
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(image, destination)
+            item["variants"].setdefault(shirt_type, image_url)
+
+    return sorted(designs.values(), key=lambda item: item["name"].casefold())
 
 
 def main():
@@ -31,16 +72,7 @@ def main():
 
     shutil.copytree(ROOT / "assets", OUTPUT / "assets")
     (OUTPUT / "images").mkdir()
-
-    images = sorted((ROOT / "images").iterdir(), key=lambda path: path.name.casefold())
-    designs = []
-    for image in images:
-        if image.name.startswith(".") or image.suffix.lower() not in IMAGE_EXTENSIONS:
-            continue
-        if not image.is_file() or image.is_symlink():
-            continue
-        shutil.copyfile(image, OUTPUT / "images" / image.name)
-        designs.append(catalog_item(image))
+    designs = build_catalog()
 
     logo = ROOT / "assets" / "logo.png"
     data = {"logo": "assets/logo.png" if logo.is_file() else None, "designs": designs or [EXAMPLE]}
@@ -48,7 +80,7 @@ def main():
         f"window.CATALOG = {json.dumps(data, ensure_ascii=True, indent=2)};\n",
         encoding="utf-8",
     )
-    print(f"Katalog dibina dengan {len(designs)} gambar design.")
+    print(f"Katalog dibina dengan {len(designs)} design.")
 
 
 if __name__ == "__main__":

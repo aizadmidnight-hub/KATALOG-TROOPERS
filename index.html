@@ -9,10 +9,10 @@
   <link rel="stylesheet" href="assets/style.css">
   <script src="config.js" defer></script>
   <script src="catalog-data.js" defer></script>
-  <link rel="stylesheet" href="assets/order-admin.css">
-  <script src="assets/catalog-page.js" defer></script>
+  <link rel="stylesheet" href="assets/order-admin.css?v=3">
+  <script src="assets/catalog-page.js?v=2" defer></script>
   <script src="assets/order-config.js" defer></script>
-  <script src="assets/order-admin.js?v=1" defer></script>
+  <script src="assets/order-admin.js?v=3" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#katalog">Langkau ke katalog</a>
@@ -25,6 +25,9 @@
       </a>
       <nav aria-label="Navigasi utama">
         <a class="nav-link" href="#katalog">Koleksi</a>
+        <button class="action admin-secondary" id="cart-button" type="button" hidden>
+          Cart <span class="cart-count" id="cart-count" hidden></span>
+        </button>
         <button class="action admin-secondary" id="admin-login" type="button" hidden>Admin Login</button>
       </nav>
     </div>
@@ -70,6 +73,10 @@
       <div class="dialog-copy">
         <span class="sample-tag" id="design-sample" hidden>Mockup contoh</span>
         <h2 id="design-title"></h2>
+        <fieldset class="shirt-types">
+          <legend>Jenis baju</legend>
+          <div id="shirt-type-options" class="shirt-type-options"></div>
+        </fieldset>
         <a class="action primary" id="whatsapp-link" target="_blank" rel="noopener noreferrer" hidden>Mesej Customer Service</a>
         <button class="action admin-secondary" id="order-button" type="button" hidden>Order</button>
         <p class="dialog-note" id="dialog-note"></p>
@@ -77,12 +84,35 @@
     </div>
   </dialog>
 
+  <dialog class="admin-dialog cart-dialog" id="cart-dialog" aria-labelledby="cart-title">
+    <div class="admin-panel">
+      <button class="close-button" type="button" data-close-dialog="cart-dialog" aria-label="Tutup cart" autofocus>×</button>
+      <header class="order-heading">
+        <h2 id="cart-title">Cart</h2>
+        <p id="cart-summary" role="status"></p>
+      </header>
+      <p class="order-status" id="cart-status" role="status"></p>
+      <div class="cart-list" id="cart-list"></div>
+    </div>
+  </dialog>
+
+  <template id="cart-template">
+    <button class="cart-item" type="button" hidden>
+      <span class="cart-design">
+        <strong class="cart-name"></strong>
+        <span class="cart-shirt-type"></span>
+      </span>
+      <span class="cart-quantity"></span>
+    </button>
+  </template>
+
   <dialog class="admin-dialog" id="order-dialog" aria-labelledby="order-job">
     <div class="admin-panel">
       <button class="close-button" type="button" data-close-dialog="order-dialog" aria-label="Tutup order" autofocus>×</button>
       <header class="order-heading">
         <p>JOB NAME</p>
         <h2 id="order-job"></h2>
+        <p class="order-shirt-type" id="order-shirt-type"></p>
       </header>
       <div class="order-grid" id="size-grid" role="group" aria-label="Kuantiti ikut saiz"></div>
       <p class="order-status" id="order-status" role="status"></p>

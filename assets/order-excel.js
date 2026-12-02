@@ -82,9 +82,9 @@ function zip(parts) {
   return new Blob([...files, ...directory, end], { type: workbookType });
 }
 
-export function createSizingWorkbook(jobName, rows, picture) {
+export function createSizingWorkbook(jobName, rows, picture, shirtType) {
   const total = rows.reduce((sum, [, quantity]) => sum + quantity, 0);
-  const table = [["JOB NAME", jobName], ["", ""], ["SAIZ", "KUANTITI"], ...rows, ["JUMLAH", total]];
+  const table = [["JOB NAME", jobName], ["JENIS BAJU", shirtType], ["SAIZ", "KUANTITI"], ...rows, ["JUMLAH", total]];
   const sheetRows = table.map(([label, value], index) => {
     const row = index + 1;
     const style = index === 0 || index === 2 || index === table.length - 1 ? 1 : 0;
@@ -132,7 +132,7 @@ export function createSizingWorkbook(jobName, rows, picture) {
   });
 }
 
-export async function downloadSizingWorkbook(jobName, rows, image) {
+export async function downloadSizingWorkbook(jobName, rows, image, shirtType) {
   const source = image.src;
   await image.decode();
   if (image.src !== source || !image.naturalWidth || !image.naturalHeight) {
@@ -150,12 +150,12 @@ export async function downloadSizingWorkbook(jobName, rows, image) {
     width: canvas.width,
     height: canvas.height,
     bytes: new Uint8Array(await png.arrayBuffer()),
-  });
+  }, shirtType);
   const fileName = jobName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "-").trim().slice(0, 100) || "Katalog";
   const url = URL.createObjectURL(workbook);
   const link = document.createElement("a");
   link.href = url;
-  link.download = fileName + " - Sizing List.xlsx";
+  link.download = fileName + " - " + shirtType + " - Sizing List.xlsx";
   document.body.append(link);
   link.click();
   link.remove();

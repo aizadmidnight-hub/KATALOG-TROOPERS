@@ -12,6 +12,13 @@ const dialogImage = document.querySelector("#design-image");
 const sampleTag = document.querySelector("#design-sample");
 const whatsappLink = document.querySelector("#whatsapp-link");
 const dialogNote = document.querySelector("#dialog-note");
+const typeOptions = document.querySelector("#shirt-type-options");
+const SHIRT_TYPES = [
+  { id: "collar-short-sleeve", label: "Collar Short Sleeve" },
+  { id: "collar-long-sleeve", label: "Collar Long Sleeve" },
+  { id: "round-neck-short-sleeve", label: "Round Neck Short Sleeve" },
+  { id: "round-neck-long-sleeve", label: "Round Neck Long Sleeve" },
+];
 const phone = String(config.whatsappNumber ?? "").trim();
 const validPhone = /^[1-9]\d{6,14}$/.test(phone);
 
@@ -28,13 +35,24 @@ if (catalog?.logo) {
   logo.src = catalog.logo;
 }
 
-function showDesign(design) {
-  dialogTitle.textContent = design.name;
-  dialogImage.src = design.image;
-  dialogImage.alt = design.name;
-  sampleTag.hidden = !design.example;
+function designVariants(design) {
+  const variants = SHIRT_TYPES.flatMap((type) => {
+    const image = design.variants?.[type.id];
+    return image ? [{ ...type, image }] : [];
+  });
+  return variants.length ? variants : [{ ...SHIRT_TYPES[0], image: design.image }];
+}
 
-  const imageUrl = new URL(design.image, document.baseURI);
+function selectShirtType(design, variant) {
+  dialog.dataset.shirtType = variant.label;
+  dialogImage.src = variant.image;
+  dialogImage.alt = design.name + " – " + variant.label;
+
+  for (const button of typeOptions.children) {
+    button.setAttribute("aria-pressed", String(button.dataset.shirtType === variant.id));
+  }
+
+  const imageUrl = new URL(variant.image, document.baseURI);
   const onPublicWebsite = imageUrl.protocol === "https:";
   whatsappLink.hidden = true;
   whatsappLink.removeAttribute("href");
@@ -45,12 +63,37 @@ function showDesign(design) {
   } else if (!onPublicWebsite) {
     dialogNote.textContent = "Butang WhatsApp tersedia apabila katalog dibuka melalui pautan HTTPS.";
   } else {
-    const message = `Hi, saya berminat dengan design ini.\n\nJOB NAME : ${design.name}\nGambar: ${imageUrl.href}`;
+    const message = `Hi, saya berminat dengan design ini.\n\nJOB NAME : ${design.name}\nJENIS BAJU : ${variant.label}\nGambar: ${imageUrl.href}`;
     whatsappLink.href = `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
     whatsappLink.hidden = false;
     dialogNote.hidden = true;
   }
+}
 
+function showDesign(design, preferredType) {
+  dialogTitle.textContent = design.name;
+  sampleTag.hidden = !design.example;
+
+  const available = designVariants(design);
+  const initial = available.find((variant) => variant.id === preferredType) ?? available[0];
+  const buttons = SHIRT_TYPES.map((type) => {
+    const variant = available.find((item) => item.id === type.id);
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "shirt-type";
+    button.dataset.shirtType = type.id;
+    button.textContent = type.label;
+    button.disabled = !variant;
+    if (variant) {
+      button.addEventListener("click", () => selectShirtType(design, variant));
+    } else {
+      button.title = "Gambar belum dimuat naik";
+      button.setAttribute("aria-label", type.label + " — gambar belum tersedia");
+    }
+    return button;
+  });
+  typeOptions.replaceChildren(...buttons);
+  selectShirtType(design, initial);
   dialog.showModal();
 }
 

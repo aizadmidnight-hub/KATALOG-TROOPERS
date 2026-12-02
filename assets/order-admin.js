@@ -8,6 +8,10 @@
   const byId = (id) => document.getElementById(id);
   const adminButton = byId("admin-login");
   const orderButton = byId("order-button");
+  const cartButton = byId("cart-button");
+  const cartDialog = byId("cart-dialog");
+  const cartCount = byId("cart-count");
+  const cartList = byId("cart-list");
   const orderDialog = byId("order-dialog");
   const orderStatus = byId("order-status");
   const total = byId("order-total");
@@ -24,6 +28,7 @@
   let connected = false;
   let stopConnection;
   let order;
+  let cart;
   let passwordAction;
   let maxQuantity;
   const counters = new Map();
@@ -78,7 +83,96 @@
   function updateAdminButtons() {
     adminButton.textContent = loggedIn ? "Admin Logout" : "Admin Login";
     orderButton.hidden = !loggedIn;
+    cartButton.hidden = !loggedIn;
   }
+
+  async function orderKey(image) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(image));
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  function renderCart() {
+    if (!cart) return;
+    let orderCount = 0;
+    let quantity = 0;
+    let loading = false;
+    let failed = false;
+
+    for (const entry of cart) {
+      entry.row.hidden = entry.quantity === 0;
+      if (entry.quantity > 0) {
+        orderCount += 1;
+        quantity += entry.quantity;
+        entry.label.textContent = entry.quantity + " helai";
+      }
+      loading ||= !entry.ready;
+      failed ||= entry.failed;
+    }
+
+    cartCount.textContent = String(quantity);
+    cartCount.hidden = quantity === 0;
+    byId("cart-summary").textContent = orderCount
+      ? orderCount + " order · " + quantity + " helai"
+      : "";
+    const status = byId("cart-status");
+    if (!connected) setStatus(status, "Menunggu sambungan Firebase…");
+    else if (loading) setStatus(status, "Memuatkan cart…");
+    else if (failed) setStatus(status, "Ada order yang tak dapat dibaca.", true);
+    else setStatus(status, orderCount ? "" : "Belum ada kuantiti dalam cart.");
+  }
+
+  function watchCart() {
+    const template = byId("cart-template");
+    const entries = (window.CATALOG?.designs ?? []).flatMap((design) =>
+      designVariants(design).map((variant) => {
+        const row = template.content.firstElementChild.cloneNode(true);
+        row.querySelector(".cart-name").textContent = design.name;
+        row.querySelector(".cart-shirt-type").textContent = variant.label;
+        row.addEventListener("click", () => {
+          cartDialog.close();
+          showDesign(design, variant.id);
+          orderButton.click();
+        });
+        return {
+          image: variant.image, row, label: row.querySelector(".cart-quantity"),
+          quantity: 0, ready: false, failed: false,
+        };
+      })
+    );
+    cart = entries;
+    cartList.replaceChildren(...entries.map((entry) => entry.row));
+    renderCart();
+
+    for (const entry of entries) {
+      const fail = () => {
+        if (cart !== entries) return;
+        entry.ready = true;
+        entry.failed = true;
+        renderCart();
+      };
+      orderKey(entry.image).then((key) => {
+        if (cart !== entries) return;
+        entry.unsubscribe = client.watchOrder(key, (quantities) => {
+          if (cart !== entries) return;
+          entry.quantity = sizes.reduce((sum, size) => sum + (quantities[size] ?? 0), 0);
+          entry.ready = true;
+          entry.failed = false;
+          renderCart();
+        }, fail);
+      }).catch(fail);
+    }
+  }
+
+  function stopCart() {
+    for (const entry of cart ?? []) entry.unsubscribe?.();
+    cart = undefined;
+    cartCount.hidden = true;
+    cartList.replaceChildren();
+  }
+
+  cartButton.addEventListener("click", () => {
+    if (loggedIn) cartDialog.showModal();
+  });
 
   function openPasswordPrompt(action) {
     passwordAction = action;
@@ -86,7 +180,7 @@
     byId("password-title").textContent = isReset ? "Reset order" : "Admin Login";
     const description = byId("password-description");
     description.hidden = !isReset;
-    description.textContent = isReset ? "Kosongkan semua kuantiti untuk " + order.jobName + "." : "";
+    description.textContent = isReset ? "Kosongkan semua kuantiti untuk " + order.jobName + " (" + order.shirtType + ")." : "";
     passwordSubmit.textContent = isReset ? "Reset kuantiti" : "Login";
     passwordInput.value = "";
     setStatus(passwordStatus, "");
@@ -149,6 +243,7 @@
       loggedIn = false;
       connected = false;
       stopConnection?.();
+      stopCart();
       updateAdminButtons();
     } finally {
       adminButton.disabled = false;
@@ -181,7 +276,9 @@
         stopConnection = client.watchConnection((online) => {
           connected = online;
           renderOrder();
+          renderCart();
         });
+        watchCart();
       } else {
         if (!order?.loaded || !connected || order.pending) {
           setStatus(passwordStatus, "Tunggu sambungan dan simpanan selesai dahulu.", true);
@@ -211,15 +308,15 @@
     const image = byId("design-image").getAttribute("src");
     const jobName = byId("design-title").textContent;
     order?.unsubscribe?.();
-    order = { image, jobName, pending: 0, quantities: {}, loaded: false };
+    const shirtType = byId("design-dialog").dataset.shirtType;
+    order = { image, jobName, shirtType, pending: 0, quantities: {}, loaded: false };
     const selected = order;
     byId("order-job").textContent = jobName;
+    byId("order-shirt-type").textContent = shirtType;
     renderOrder();
     orderDialog.showModal();
     try {
-      const bytes = new TextEncoder().encode(image);
-      const digest = await crypto.subtle.digest("SHA-256", bytes);
-      selected.key = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      selected.key = await orderKey(image);
       if (order !== selected) return;
 
       selected.unsubscribe = client.watchOrder(selected.key, (quantities) => {
@@ -256,9 +353,9 @@
     selected.error = "";
     renderOrder();
     try {
-      const { downloadSizingWorkbook } = await import("./order-excel.js");
+      const { downloadSizingWorkbook } = await import("./order-excel.js?v=2");
       if (order !== selected) return;
-      await downloadSizingWorkbook(selected.jobName, rows, byId("design-image"));
+      await downloadSizingWorkbook(selected.jobName, rows, byId("design-image"), selected.shirtType);
     } catch {
       selected.error = "Excel tak dapat dijana. Pastikan gambar design boleh dimuatkan.";
     } finally {

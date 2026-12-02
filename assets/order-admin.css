@@ -12,7 +12,43 @@
 }
 .admin-secondary:hover:not(:disabled) { background: #382337; }
 #admin-login { min-height: 44px; padding-inline: 13px; white-space: nowrap; }
-#order-button { margin-top: 10px; min-width: 140px; }
+#order-button {
+  margin-top: 10px;
+  min-width: 140px;
+  background: #167242;
+  border-color: #27975c;
+}
+#order-button:hover:not(:disabled) { background: #105d35; }
+
+#cart-button { min-height: 44px; padding-inline: 13px; gap: 7px; white-space: nowrap; }
+.cart-count {
+  min-width: 21px;
+  padding: 1px 6px;
+  border-radius: 20px;
+  background: #3b2131;
+  color: var(--white);
+  font-size: .8125rem;
+}
+.cart-dialog { width: min(590px, calc(100% - 28px)); }
+.cart-dialog .order-heading p { margin: 8px 0 0; }
+.cart-list { display: grid; gap: 8px; margin-top: 10px; }
+.cart-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  width: 100%;
+  padding: 13px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: #211923;
+  color: var(--white);
+  text-align: left;
+  cursor: pointer;
+}
+.cart-item:hover { background: #342337; }
+.cart-name { overflow-wrap: anywhere; }
+.cart-quantity { color: var(--muted); white-space: nowrap; }
 .hero-inner:has(.hero-logo[hidden]) {
   grid-template-columns: minmax(0, 1fr);
   min-height: 390px;
@@ -92,8 +128,31 @@
 }
 @media (max-width: 420px) {
   .header-inner { gap: 7px; }
-  .brand { gap: 8px; font-size: .875rem; }
+  .brand { min-width: 0; gap: 8px; font-size: .875rem; }
+  #brand-name { overflow-wrap: anywhere; }
   .header-inner .nav-link { display: none; }
   .brand-logo { max-width: 21vw; }
-  #admin-login { font-size: .875rem; padding-inline: 9px; }
+  #admin-login, #cart-button { font-size: .875rem; padding-inline: 9px; }
 }
+
+.shirt-types { width: 100%; min-width: 0; padding: 0; margin: 0 0 14px; border: 0; }
+.shirt-types legend { margin-bottom: 8px; font-size: .875rem; font-weight: 700; }
+.shirt-type-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.shirt-type {
+  min-height: 43px;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: #1d1720;
+  color: var(--white);
+  font-size: .8125rem;
+  line-height: 1.25;
+  text-align: left;
+}
+.shirt-type[aria-pressed="true"] { border-color: #f37085; background: #47222e; }
+.shirt-type:not(:disabled) { cursor: pointer; }
+.shirt-type:not(:disabled):hover { border-color: #f37085; }
+.shirt-type:disabled { opacity: .56; cursor: default; }
+.cart-design { min-width: 0; display: grid; gap: 4px; }
+.cart-shirt-type { font-size: .8125rem; color: var(--muted); }
+.order-heading .order-shirt-type { margin: 6px 0 0; }
