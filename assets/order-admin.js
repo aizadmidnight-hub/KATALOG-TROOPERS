@@ -174,11 +174,9 @@
         const typeRow = template.cloneNode(true);
         typeRow.querySelector(".cart-name").textContent = variant.label;
         typeRow.querySelector(".cart-shirt-type").remove();
-        typeRow.addEventListener("click", () => {
-          cartDialog.close();
-          showDesign(design, variant.id);
-          orderButton.click();
-        });
+        typeRow.addEventListener("click", () => openOrder({
+          image: variant.image, jobName: design.name, shirtType: variant.label,
+        }));
         job.entries.push({
           variant, row: typeRow, label: typeRow.querySelector(".cart-quantity"),
           quantities: {}, quantity: 0, ready: false, failed: false,
@@ -416,12 +414,9 @@
     }
   });
 
-  orderButton.addEventListener("click", async () => {
-    if (!loggedIn || orderDialog.open) return;
-    const image = byId("design-image").getAttribute("src");
-    const jobName = byId("design-title").textContent;
+  async function openOrder({ image, jobName, shirtType }) {
+    if (!loggedIn || orderDialog.open || !image) return;
     order?.unsubscribe?.();
-    const shirtType = byId("design-dialog").dataset.shirtType;
     order = { image, jobName, shirtType, pending: 0, quantities: {}, loaded: false };
     const selected = order;
     byId("order-job").textContent = jobName;
@@ -449,7 +444,13 @@
         renderOrder();
       }
     }
-  });
+  }
+
+  orderButton.addEventListener("click", () => openOrder({
+    image: byId("design-image").getAttribute("src"),
+    jobName: byId("design-title").textContent,
+    shirtType: byId("design-dialog").dataset.shirtType,
+  }));
 
   orderDialog.addEventListener("close", () => {
     if (orderDialog.open) return;
@@ -468,7 +469,10 @@
     try {
       const { downloadSizingWorkbook } = await import("./order-excel.js?v=3");
       if (order !== selected) return;
-      await downloadSizingWorkbook(selected.jobName, rows, byId("design-image"), selected.shirtType);
+      const currentImage = byId("design-image");
+      const image = currentImage.getAttribute("src") === selected.image ? currentImage : new Image();
+      if (image !== currentImage) image.src = selected.image;
+      await downloadSizingWorkbook(selected.jobName, rows, image, selected.shirtType);
     } catch {
       selected.error = "Excel tak dapat dijana. Pastikan gambar design boleh dimuatkan.";
     } finally {
