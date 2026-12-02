@@ -9,12 +9,14 @@ from urllib.parse import quote
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "dist"
 IMAGE_EXTENSIONS = {".avif", ".gif", ".jpeg", ".jpg", ".png", ".webp"}
-SHIRT_FOLDERS = {
-    "collar-short-sleeve": "images",
-    "collar-long-sleeve": "images/collar-long-sleeve",
-    "round-neck-short-sleeve": "images/round-neck-short-sleeve",
-    "round-neck-long-sleeve": "images/round-neck-long-sleeve",
-}
+COLLAR_SHORT = "collar-short-sleeve"
+SHIRT_FOLDERS = (
+    (COLLAR_SHORT, "images/collar-short-sleeve"),
+    (COLLAR_SHORT, "images"),
+    ("collar-long-sleeve", "images/collar-long-sleeve"),
+    ("round-neck-short-sleeve", "images/round-neck-short-sleeve"),
+    ("round-neck-long-sleeve", "images/round-neck-long-sleeve"),
+)
 EXAMPLE = {
     "name": "PRISON FIGHTER 2027",
     "image": "assets/contoh-prison-fighter-2027.jpg",
@@ -45,9 +47,13 @@ def catalog_item(name, image):
 
 def build_catalog():
     designs = {}
-    for shirt_type, folder in SHIRT_FOLDERS.items():
+    for shirt_type, folder in SHIRT_FOLDERS:
         for image in list_images(ROOT / folder):
-            relative_path = image.relative_to(ROOT)
+            if shirt_type == COLLAR_SHORT:
+                # The published path is also the key for earlier Collar Short Sleeve orders.
+                relative_path = Path("images") / image.name
+            else:
+                relative_path = image.relative_to(ROOT)
             image_url = quote(relative_path.as_posix())
             key = image.stem.casefold()
             item = designs.get(key)
@@ -55,8 +61,9 @@ def build_catalog():
                 item = catalog_item(image.stem, image_url)
                 designs[key] = item
             destination = OUTPUT / relative_path
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(image, destination)
+            if not destination.exists():
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(image, destination)
             item["variants"].setdefault(shirt_type, image_url)
 
     return sorted(designs.values(), key=lambda item: item["name"].casefold())
