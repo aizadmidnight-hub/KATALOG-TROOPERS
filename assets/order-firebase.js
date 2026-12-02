@@ -4,7 +4,7 @@ import {
   signInWithEmailAndPassword, signOut,
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
-  getDatabase, onValue, ref, runTransaction, serverTimestamp,
+  getDatabase, onValue, ref, runTransaction, serverTimestamp, update,
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-database.js";
 
 export const MAX_QUANTITY = 999999;
@@ -14,6 +14,14 @@ export function connectOrders(config) {
   const auth = initializeAuth(app, { persistence: inMemoryPersistence });
   const database = getDatabase(app);
   const orderRef = (key) => ref(database, "troopersCatalogOrders/" + key);
+
+  async function verifyPassword(password) {
+    const user = auth.currentUser;
+    if (!user || user.uid !== config.adminUid) throw new Error("Login semula sebagai admin.");
+    const credential = EmailAuthProvider.credential(config.adminEmail, password);
+    await reauthenticateWithCredential(user, credential);
+    await user.getIdToken(true);
+  }
 
   return {
     async login(password) {
@@ -53,13 +61,15 @@ export function connectOrders(config) {
     },
 
     async reset(key, password) {
-      const user = auth.currentUser;
-      if (!user || user.uid !== config.adminUid) throw new Error("Login semula sebagai admin.");
-      const credential = EmailAuthProvider.credential(config.adminEmail, password);
-      await reauthenticateWithCredential(user, credential);
-      await user.getIdToken(true);
+      await verifyPassword(password);
       const result = await runTransaction(orderRef(key), () => null, { applyLocally: false });
       if (!result.committed) throw new Error("Reset belum disimpan.");
+    },
+
+    async resetOrders(keys, password) {
+      await verifyPassword(password);
+      const changes = Object.fromEntries(keys.map((key) => [key, null]));
+      await update(ref(database, "troopersCatalogOrders"), changes);
     },
   };
 }

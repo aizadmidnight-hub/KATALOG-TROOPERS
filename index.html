@@ -9,10 +9,10 @@
   <link rel="stylesheet" href="assets/style.css">
   <script src="config.js" defer></script>
   <script src="catalog-data.js" defer></script>
-  <link rel="stylesheet" href="assets/order-admin.css?v=4">
+  <link rel="stylesheet" href="assets/order-admin.css?v=5">
   <script src="assets/catalog-page.js?v=2" defer></script>
   <script src="assets/order-config.js" defer></script>
-  <script src="assets/order-admin.js?v=4" defer></script>
+  <script src="assets/order-admin.js?v=5" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#katalog">Langkau ke katalog</a>
@@ -93,6 +93,9 @@
       </header>
       <p class="order-status" id="cart-status" role="status"></p>
       <div class="cart-list" id="cart-list"></div>
+      <footer class="cart-list-actions" id="cart-list-actions">
+        <button class="action admin-secondary cart-danger" id="clear-cart" type="button" disabled>Clear All Cart</button>
+      </footer>
       <div id="cart-job-panel" hidden>
         <div class="cart-list" id="cart-job-list"></div>
         <footer class="cart-job-actions">
@@ -102,6 +105,14 @@
       </div>
     </div>
   </dialog>
+
+  <template id="cart-delete-template">
+    <button class="cart-delete cart-danger" type="button">
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>
+      </svg>
+    </button>
+  </template>
 
   <template id="cart-template">
     <button class="cart-item" type="button" hidden>
@@ -141,7 +152,10 @@
       <label for="admin-password">Kata laluan</label>
       <input id="admin-password" type="password" autocomplete="current-password" required autofocus>
       <p class="order-status" id="password-status" role="alert" hidden></p>
-      <button class="action primary" type="submit" id="password-submit">Login</button>
+      <div class="password-actions">
+        <button class="action admin-secondary" id="password-cancel" type="button" data-close-dialog="password-dialog" hidden>Batal</button>
+        <button class="action primary" type="submit" id="password-submit">Login</button>
+      </div>
     </form>
   </dialog>
 

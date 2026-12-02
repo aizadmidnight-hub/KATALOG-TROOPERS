@@ -15,6 +15,7 @@
   const cartJobList = byId("cart-job-list");
   const cartJobPanel = byId("cart-job-panel");
   const cartBack = byId("cart-back");
+  const clearCart = byId("clear-cart");
   const downloadCartJob = byId("download-cart-job");
   const orderDialog = byId("order-dialog");
   const orderStatus = byId("order-status");
@@ -35,6 +36,7 @@
   let cart;
   let cartJob;
   let passwordAction;
+  let cartToDelete;
   let maxQuantity;
   const counters = new Map();
 
@@ -105,6 +107,7 @@
       job.active = job.entries.filter((entry) => entry.quantity > 0);
       job.quantity = job.active.reduce((sum, entry) => sum + entry.quantity, 0);
       job.row.hidden = !job.active.length;
+      job.remove.disabled = !connected || !job.active.length || job.entries.some((entry) => !entry.ready || entry.failed);
       job.label.textContent = job.quantity + " helai";
       job.detail.textContent = job.active.length + " jenis baju";
       if (job.active.length) jobCount += 1;
@@ -134,12 +137,14 @@
       ? cartJob.active.length + " jenis baju · " + cartJob.quantity + " helai"
       : jobCount ? jobCount + " job · " + quantity + " helai" : "";
     downloadCartJob.disabled = !connected || loading || failed || !cartJob?.active.length || cartJob.exporting;
+    clearCart.disabled = !connected || !!cartJob || loading || failed || jobCount === 0;
   }
 
   function showCartJob(job) {
     cartJob = job;
     byId("cart-title").textContent = job?.design.name ?? "Cart";
     cartList.hidden = !!job;
+    byId("cart-list-actions").hidden = !!job;
     cartJobPanel.hidden = !job;
     cartJobList.replaceChildren(...(job?.entries.map((entry) => entry.row) ?? []));
     renderCart();
@@ -149,13 +154,21 @@
   function watchCart() {
     const template = byId("cart-template").content.firstElementChild;
     const jobs = (window.CATALOG?.designs ?? []).map((design) => {
-      const row = template.cloneNode(true);
-      row.querySelector(".cart-name").textContent = design.name;
+      const row = document.createElement("div");
+      row.className = "cart-job-row";
+      const open = template.cloneNode(true);
+      open.hidden = false;
+      open.querySelector(".cart-name").textContent = design.name;
+      const remove = byId("cart-delete-template").content.firstElementChild.cloneNode(true);
+      remove.setAttribute("aria-label", "Padam " + design.name + " dari Cart");
+      remove.title = "Padam " + design.name;
       const job = {
-        design, row, label: row.querySelector(".cart-quantity"),
-        detail: row.querySelector(".cart-shirt-type"), entries: [],
+        design, row, open, remove, label: open.querySelector(".cart-quantity"),
+        detail: open.querySelector(".cart-shirt-type"), entries: [],
       };
-      row.addEventListener("click", () => showCartJob(job));
+      open.addEventListener("click", () => showCartJob(job));
+      remove.addEventListener("click", () => openPasswordPrompt("delete-cart-job", job));
+      row.append(open, remove);
 
       for (const variant of designVariants(design)) {
         const typeRow = template.cloneNode(true);
@@ -187,6 +200,7 @@
       };
       orderKey(entry.variant.image).then((key) => {
         if (cart !== jobs) return;
+        entry.key = key;
         entry.unsubscribe = client.watchOrder(key, (quantities) => {
           if (cart !== jobs) return;
           entry.quantities = quantities;
@@ -217,10 +231,12 @@
   });
 
   cartBack.addEventListener("click", () => {
-    const previous = cartJob?.row;
+    const previous = cartJob;
     showCartJob(undefined);
-    if (previous && !previous.hidden) previous.focus();
+    if (previous && !previous.row.hidden) previous.open.focus();
   });
+
+  clearCart.addEventListener("click", () => openPasswordPrompt("clear-cart"));
 
   downloadCartJob.addEventListener("click", async () => {
     if (!cartJob || downloadCartJob.disabled) return;
@@ -244,14 +260,33 @@
     }
   });
 
-  function openPasswordPrompt(action) {
+  function openPasswordPrompt(action, job) {
     passwordAction = action;
-    const isReset = action === "reset";
-    byId("password-title").textContent = isReset ? "Reset order" : "Admin Login";
+    cartToDelete = job;
     const description = byId("password-description");
-    description.hidden = !isReset;
-    description.textContent = isReset ? "Kosongkan semua kuantiti untuk " + order.jobName + " (" + order.shirtType + ")." : "";
-    passwordSubmit.textContent = isReset ? "Reset kuantiti" : "Login";
+    let title = "Admin Login";
+    let confirmation = "Login";
+    let message = "";
+
+    if (action === "reset") {
+      title = "Reset order";
+      confirmation = "Reset kuantiti";
+      message = "Kosongkan semua kuantiti untuk " + order.jobName + " (" + order.shirtType + ").";
+    } else if (action === "delete-cart-job") {
+      title = "Padam job dari Cart?";
+      confirmation = "Padam job";
+      message = "Semua kuantiti untuk " + job.design.name + " akan dikosongkan.";
+    } else if (action === "clear-cart") {
+      title = "Kosongkan semua Cart?";
+      confirmation = "Padam semua job";
+      message = "Semua kuantiti untuk job dalam Cart akan dikosongkan.";
+    }
+
+    byId("password-title").textContent = title;
+    description.textContent = message;
+    description.hidden = !message;
+    byId("password-cancel").hidden = action === "login";
+    passwordSubmit.textContent = confirmation;
     passwordInput.value = "";
     setStatus(passwordStatus, "");
     passwordDialog.showModal();
@@ -336,7 +371,7 @@
     try {
       if (passwordAction === "login") {
         if (!client) {
-          const firebase = await import("./order-firebase.js");
+          const firebase = await import("./order-firebase.js?v=2");
           maxQuantity = firebase.MAX_QUANTITY;
           client = firebase.connectOrders(config);
         }
@@ -349,6 +384,14 @@
           renderCart();
         });
         watchCart();
+      } else if (passwordAction === "delete-cart-job" || passwordAction === "clear-cart") {
+        const affected = passwordAction === "clear-cart" ? cart : [cartToDelete];
+        const entries = (affected ?? []).flatMap((job) => job.entries);
+        if (!connected || !entries.length || entries.some((entry) => !entry.key || !entry.ready || entry.failed)) {
+          setStatus(passwordStatus, "Tunggu sehingga data Cart selesai dimuatkan.", true);
+          return;
+        }
+        await client.resetOrders(entries.map((entry) => entry.key), password);
       } else {
         if (!order?.loaded || !connected || order.pending) {
           setStatus(passwordStatus, "Tunggu sambungan dan simpanan selesai dahulu.", true);
@@ -365,7 +408,7 @@
       ].includes(error.code);
       const message = badPassword
         ? "Kata laluan salah."
-        : "Pengesahan Firebase tak berjaya. Semak sambungan atau konfigurasi admin.";
+        : "Tindakan tak berjaya. Semak sambungan Firebase atau cuba lagi.";
       setStatus(passwordStatus, message, true);
       passwordInput.focus();
     } finally {

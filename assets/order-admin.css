@@ -159,3 +159,24 @@
 
 .cart-job-actions { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 9px; margin-top: 18px; }
 .cart-item strong, .cart-name, #cart-title { overflow-wrap: anywhere; }
+
+#cart-button { background: #f8cc42; border-color: #f8cc42; color: #262007; }
+#cart-button:hover:not(:disabled) { background: #ffdf6d; }
+#cart-button .cart-count { background: #4e3a0a; color: #fff4c8; }
+.cart-job-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px; gap: 8px; }
+.cart-job-row .cart-item { min-width: 0; }
+.cart-delete {
+  display: grid;
+  min-height: 44px;
+  place-items: center;
+  border: 1px solid #674054;
+  border-radius: 8px;
+  background: #281b25;
+  cursor: pointer;
+}
+.cart-delete svg { width: 19px; height: 19px; }
+.cart-danger { color: #ff9cad; }
+.cart-delete:hover:not(:disabled), .cart-danger:hover:not(:disabled) { background: #49242f; border-color: #bd687a; }
+.cart-list-actions { display: flex; justify-content: flex-end; margin-top: 15px; }
+.password-actions { display: flex; gap: 8px; margin-top: 15px; }
+.password-actions #password-submit { flex: 1; margin-top: 0; }
