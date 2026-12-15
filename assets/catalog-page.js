@@ -9,6 +9,7 @@ const search = document.querySelector("#search");
 const dialog = document.querySelector("#design-dialog");
 const dialogTitle = document.querySelector("#design-title");
 const dialogImage = document.querySelector("#design-image");
+const missingImage = document.querySelector("#design-image-missing");
 const sampleTag = document.querySelector("#design-sample");
 const whatsappLink = document.querySelector("#whatsapp-link");
 const dialogNote = document.querySelector("#dialog-note");
@@ -21,6 +22,8 @@ const SHIRT_TYPES = [
 ];
 const phone = String(config.whatsappNumber ?? "").trim();
 const validPhone = /^[1-9]\d{6,14}$/.test(phone);
+let catalogAdmin = false;
+let catalogSelection;
 
 const shopName = config.shopName?.trim() || "Katalog Baju";
 document.querySelector("#brand-name").textContent = shopName;
@@ -36,26 +39,36 @@ if (catalog?.logo) {
 }
 
 function designVariants(design) {
-  const variants = SHIRT_TYPES.flatMap((type) => {
-    const image = design.variants?.[type.id];
-    return image ? [{ ...type, image }] : [];
-  });
-  return variants.length ? variants : [{ ...SHIRT_TYPES[0], image: design.image }];
+  const hasVariants = SHIRT_TYPES.some(({ id }) => design.variants?.[id]);
+  return SHIRT_TYPES.map((type, index) => ({
+    ...type,
+    image: hasVariants ? design.variants[type.id] : index === 0 ? design.image : undefined,
+  }));
 }
 
 function selectShirtType(design, variant) {
-  dialog.dataset.shirtType = variant.label;
-  dialogImage.src = variant.image;
-  dialogImage.alt = design.name + " – " + variant.label;
+  catalogSelection = { design, variant };
+  dialogImage.hidden = !variant.image;
+  missingImage.hidden = !!variant.image;
+  if (variant.image) {
+    dialogImage.src = variant.image;
+    dialogImage.alt = design.name + " – " + variant.label;
+  } else {
+    dialogImage.removeAttribute("src");
+    dialogImage.alt = "";
+  }
 
   for (const button of typeOptions.children) {
     button.setAttribute("aria-pressed", String(button.dataset.shirtType === variant.id));
   }
 
-  const imageUrl = new URL(variant.image, document.baseURI);
-  const onPublicWebsite = imageUrl.protocol === "https:";
   whatsappLink.hidden = true;
   whatsappLink.removeAttribute("href");
+  dialogNote.hidden = !variant.image;
+  if (!variant.image) return;
+
+  const imageUrl = new URL(variant.image, document.baseURI);
+  const onPublicWebsite = imageUrl.protocol === "https:";
   dialogNote.hidden = false;
 
   if (!validPhone) {
@@ -70,29 +83,35 @@ function selectShirtType(design, variant) {
   }
 }
 
+function setCatalogAdminMode(active) {
+  catalogAdmin = active;
+  for (const button of typeOptions.children) {
+    button.disabled = !catalogAdmin && button.hasAttribute("data-no-image");
+  }
+}
+
 function showDesign(design, preferredType) {
   dialogTitle.textContent = design.name;
   sampleTag.hidden = !design.example;
 
-  const available = designVariants(design);
-  const initial = available.find((variant) => variant.id === preferredType) ?? available[0];
-  const buttons = SHIRT_TYPES.map((type) => {
-    const variant = available.find((item) => item.id === type.id);
+  const variants = designVariants(design);
+  const initial = variants.find((variant) => variant.id === preferredType && (catalogAdmin || variant.image))
+    ?? variants.find((variant) => variant.image) ?? variants[0];
+  const buttons = variants.map((variant) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "shirt-type";
-    button.dataset.shirtType = type.id;
-    button.textContent = type.label;
-    button.disabled = !variant;
-    if (variant) {
-      button.addEventListener("click", () => selectShirtType(design, variant));
-    } else {
+    button.dataset.shirtType = variant.id;
+    button.textContent = variant.label;
+    if (!variant.image) {
+      button.setAttribute("data-no-image", "");
       button.title = "Gambar belum dimuat naik";
-      button.setAttribute("aria-label", type.label + " — gambar belum tersedia");
     }
+    button.addEventListener("click", () => selectShirtType(design, variant));
     return button;
   });
   typeOptions.replaceChildren(...buttons);
+  setCatalogAdminMode(catalogAdmin);
   selectShirtType(design, initial);
   dialog.showModal();
 }

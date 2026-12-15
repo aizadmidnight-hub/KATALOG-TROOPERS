@@ -41,7 +41,9 @@ export function connectOrders(config) {
     },
 
     watchOrder(key, callback, onError) {
-      return onValue(orderRef(key), (snapshot) => callback(snapshot.val()?.quantities ?? {}), onError);
+      return onValue(orderRef(key), (snapshot) => {
+        callback(snapshot.val()?.quantities ?? {}, snapshot.exists());
+      }, onError);
     },
 
     async saveSize(key, jobName, size, value, isDelta) {
@@ -58,12 +60,6 @@ export function connectOrders(config) {
 
       if (!result.committed) throw new Error("Perubahan belum disimpan.");
       return result.snapshot.val()?.quantities ?? {};
-    },
-
-    async reset(key, password) {
-      await verifyPassword(password);
-      const result = await runTransaction(orderRef(key), () => null, { applyLocally: false });
-      if (!result.committed) throw new Error("Reset belum disimpan.");
     },
 
     async resetOrders(keys, password) {

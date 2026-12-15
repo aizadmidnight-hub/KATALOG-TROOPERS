@@ -59,7 +59,7 @@
       if (input.disabled || !order) return;
       const value = input.value === "" ? 0 : input.valueAsNumber;
       if (!Number.isInteger(value) || value < 0 || value > maxQuantity) {
-        counter.displayed = order.quantities[size] ?? 0;
+        counter.displayed = order.entry.quantities[size] ?? 0;
         input.value = String(counter.displayed);
         setStatus(orderStatus, "Masukkan kuantiti nombor bulat yang sah.", true);
         return;
@@ -91,11 +91,53 @@
     adminButton.textContent = loggedIn ? "Admin Logout" : "Admin Login";
     orderButton.hidden = !loggedIn;
     cartButton.hidden = !loggedIn;
+    setCatalogAdminMode(loggedIn);
   }
 
-  async function orderKey(image) {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(image));
+  async function orderKey(identity) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(identity));
     return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  function watchCartEntry(jobs, job, entry) {
+    // Typing quantities before the image exists uses a stable job/type key.
+    // Published image-based orders keep their existing key and quantities.
+    const identities = [JSON.stringify([job.design.name, entry.variant.id])];
+    if (entry.variant.image) identities.push(entry.variant.image);
+    const sources = identities.map(() => ({ ready: false }));
+
+    function refresh() {
+      entry.ready = sources.every((source) => source.ready);
+      entry.failed = sources.some((source) => source.failed);
+      if (entry.ready && !entry.failed) {
+        const selected = sources.find((source) => source.exists) ?? sources.at(-1);
+        entry.key = selected.key;
+        entry.keys = sources.map((source) => source.key);
+        entry.quantities = selected.quantities;
+        entry.quantity = sizes.reduce((sum, size) => sum + (entry.quantities[size] ?? 0), 0);
+      }
+      renderCart();
+      if (order?.entry === entry) renderOrder();
+    }
+
+    for (const [index, source] of sources.entries()) {
+      const fail = () => {
+        if (cart !== jobs) return;
+        source.ready = true;
+        source.failed = true;
+        refresh();
+      };
+      orderKey(identities[index]).then((key) => {
+        if (cart !== jobs) return;
+        source.key = key;
+        const unsubscribe = client.watchOrder(key, (quantities, exists) => {
+          if (cart !== jobs) return;
+          Object.assign(source, { quantities, exists, ready: true, failed: false });
+          refresh();
+        }, fail);
+        entry.unsubscribes.push(unsubscribe);
+      }).catch(fail);
+    }
   }
 
   function renderCart() {
@@ -174,13 +216,12 @@
         const typeRow = template.cloneNode(true);
         typeRow.querySelector(".cart-name").textContent = variant.label;
         typeRow.querySelector(".cart-shirt-type").remove();
-        typeRow.addEventListener("click", () => openOrder({
-          image: variant.image, jobName: design.name, shirtType: variant.label,
-        }));
-        job.entries.push({
+        const entry = {
           variant, row: typeRow, label: typeRow.querySelector(".cart-quantity"),
-          quantities: {}, quantity: 0, ready: false, failed: false,
-        });
+          quantities: {}, quantity: 0, ready: false, failed: false, unsubscribes: [],
+        };
+        typeRow.addEventListener("click", () => openOrder(job, entry));
+        job.entries.push(entry);
       }
       return job;
     });
@@ -189,31 +230,16 @@
     cartList.replaceChildren(...jobs.map((job) => job.row));
     showCartJob(undefined);
 
-    for (const entry of jobs.flatMap((job) => job.entries)) {
-      const fail = () => {
-        if (cart !== jobs) return;
-        entry.ready = true;
-        entry.failed = true;
-        renderCart();
-      };
-      orderKey(entry.variant.image).then((key) => {
-        if (cart !== jobs) return;
-        entry.key = key;
-        entry.unsubscribe = client.watchOrder(key, (quantities) => {
-          if (cart !== jobs) return;
-          entry.quantities = quantities;
-          entry.quantity = sizes.reduce((sum, size) => sum + (quantities[size] ?? 0), 0);
-          entry.ready = true;
-          entry.failed = false;
-          renderCart();
-        }, fail);
-      }).catch(fail);
+    for (const job of jobs) {
+      for (const entry of job.entries) watchCartEntry(jobs, job, entry);
     }
   }
 
   function stopCart() {
     for (const job of cart ?? []) {
-      for (const entry of job.entries) entry.unsubscribe?.();
+      for (const entry of job.entries) {
+        for (const unsubscribe of entry.unsubscribes) unsubscribe();
+      }
     }
     cart = undefined;
     cartJob = undefined;
@@ -248,7 +274,7 @@
     renderCart();
 
     try {
-      const { downloadCartSizingWorkbook } = await import("./order-excel.js?v=3");
+      const { downloadCartSizingWorkbook } = await import("./order-excel.js?v=7");
       await downloadCartSizingWorkbook(job.design.name, orders);
     } catch {
       job.exportError = "Excel tak dapat dijana. Pastikan gambar bagi setiap jenis boleh dimuatkan.";
@@ -292,10 +318,11 @@
 
   function renderOrder() {
     if (!order) return;
-    const editable = order.loaded && connected;
+    const { entry } = order;
+    const editable = entry.ready && !entry.failed && connected;
     let sum = 0;
     for (const [size, counter] of counters) {
-      const quantity = order.quantities[size] ?? 0;
+      const quantity = entry.quantities[size] ?? 0;
       sum += quantity;
       if (document.activeElement !== counter.input || !editable) {
         counter.input.value = String(quantity);
@@ -311,23 +338,24 @@
     downloadButton.disabled = !editable || order.pending > 0 || order.exporting;
 
     if (order.error) setStatus(orderStatus, order.error, true);
+    else if (entry.failed) setStatus(orderStatus, "Order tak dapat dibaca. Semak akses Firebase untuk admin.", true);
     else if (order.pending > 0) setStatus(orderStatus, "Menyimpan perubahan…");
     else if (!connected) setStatus(orderStatus, "Menunggu sambungan Firebase…");
-    else if (!order.loaded) setStatus(orderStatus, "Memuatkan senarai saiz…");
+    else if (!entry.ready) setStatus(orderStatus, "Memuatkan senarai saiz…");
     else setStatus(orderStatus, "Disimpan di Firebase.");
   }
 
   async function saveQuantity(size, value, isDelta) {
     const selected = order;
-    if (!loggedIn || !selected?.loaded || !connected) return;
+    if (!loggedIn || !selected?.entry.key || selected.entry.failed || !connected) return;
 
     selected.pending += 1;
     selected.error = "";
     renderOrder();
     try {
-      await client.saveSize(selected.key, selected.jobName, size, value, isDelta);
+      await client.saveSize(selected.entry.key, selected.jobName, size, value, isDelta);
     } catch {
-      if (!isDelta && order === selected) counters.get(size).input.value = String(selected.quantities[size] ?? 0);
+      if (!isDelta && order === selected) counters.get(size).input.value = String(selected.entry.quantities[size] ?? 0);
       selected.error = "Kuantiti tak dapat disimpan. Cuba lagi.";
     } finally {
       selected.pending -= 1;
@@ -369,7 +397,7 @@
     try {
       if (passwordAction === "login") {
         if (!client) {
-          const firebase = await import("./order-firebase.js?v=2");
+          const firebase = await import("./order-firebase.js?v=7");
           maxQuantity = firebase.MAX_QUANTITY;
           client = firebase.connectOrders(config);
         }
@@ -389,13 +417,13 @@
           setStatus(passwordStatus, "Tunggu sehingga data Cart selesai dimuatkan.", true);
           return;
         }
-        await client.resetOrders(entries.map((entry) => entry.key), password);
+        await client.resetOrders(entries.flatMap((entry) => entry.keys), password);
       } else {
-        if (!order?.loaded || !connected || order.pending) {
+        if (!order?.entry.key || order.entry.failed || !connected || order.pending) {
           setStatus(passwordStatus, "Tunggu sambungan dan simpanan selesai dahulu.", true);
           return;
         }
-        await client.reset(order.key, password);
+        await client.resetOrders(order.entry.keys, password);
         order.error = "";
         renderOrder();
       }
@@ -414,65 +442,41 @@
     }
   });
 
-  async function openOrder({ image, jobName, shirtType }) {
-    if (!loggedIn || orderDialog.open || !image) return;
-    order?.unsubscribe?.();
-    order = { image, jobName, shirtType, pending: 0, quantities: {}, loaded: false };
-    const selected = order;
+  function openOrder(job, entry) {
+    if (!loggedIn || !entry || orderDialog.open) return;
+    const jobName = job.design.name;
+    const shirtType = entry.variant.label;
+    order = { entry, jobName, shirtType, pending: 0 };
     byId("order-job").textContent = jobName;
     byId("order-shirt-type").textContent = shirtType;
     renderOrder();
     orderDialog.showModal();
-    try {
-      selected.key = await orderKey(image);
-      if (order !== selected) return;
-
-      selected.unsubscribe = client.watchOrder(selected.key, (quantities) => {
-        if (order !== selected) return;
-        selected.quantities = quantities;
-        selected.loaded = true;
-        renderOrder();
-      }, () => {
-        if (order !== selected) return;
-        selected.loaded = false;
-        selected.error = "Order tak dapat dibaca. Semak akses Firebase untuk admin.";
-        renderOrder();
-      });
-    } catch {
-      if (order === selected) {
-        selected.error = "Tak dapat buka order. Gunakan link katalog HTTPS.";
-        renderOrder();
-      }
-    }
   }
 
-  orderButton.addEventListener("click", () => openOrder({
-    image: byId("design-image").getAttribute("src"),
-    jobName: byId("design-title").textContent,
-    shirtType: byId("design-dialog").dataset.shirtType,
-  }));
+  orderButton.addEventListener("click", () => {
+    if (!catalogSelection) return;
+    const { design, variant } = catalogSelection;
+    const job = cart?.find((item) => item.design === design);
+    openOrder(job, job?.entries.find((entry) => entry.variant.id === variant.id));
+  });
 
   orderDialog.addEventListener("close", () => {
     if (orderDialog.open) return;
-    order?.unsubscribe?.();
     order = undefined;
   });
 
   resetButton.addEventListener("click", () => openPasswordPrompt("reset"));
   downloadButton.addEventListener("click", async () => {
-    if (!order?.loaded || !connected || order.pending) return;
+    if (!order?.entry.key || order.entry.failed || !connected || order.pending) return;
     const selected = order;
-    const rows = sizes.map((size) => [size, selected.quantities[size] ?? 0]);
+    const rows = sizes.map((size) => [size, selected.entry.quantities[size] ?? 0]);
     selected.exporting = true;
     selected.error = "";
     renderOrder();
     try {
-      const { downloadSizingWorkbook } = await import("./order-excel.js?v=3");
+      const { downloadSizingWorkbook } = await import("./order-excel.js?v=7");
       if (order !== selected) return;
-      const currentImage = byId("design-image");
-      const image = currentImage.getAttribute("src") === selected.image ? currentImage : new Image();
-      if (image !== currentImage) image.src = selected.image;
-      await downloadSizingWorkbook(selected.jobName, rows, image, selected.shirtType);
+      await downloadSizingWorkbook(selected.jobName, rows, selected.entry.variant.image, selected.shirtType);
     } catch {
       selected.error = "Excel tak dapat dijana. Pastikan gambar design boleh dimuatkan.";
     } finally {

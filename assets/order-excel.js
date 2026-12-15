@@ -205,10 +205,12 @@ export function createCartSizingWorkbook(jobName, orders) {
   return workbook([summary, ...orders.map((order) => typeSheet(jobName, order.rows, order.picture, order.shirtType))]);
 }
 
-async function capturePicture(image) {
-  const source = image.src;
+async function capturePicture(source) {
+  if (!source) return;
+  const image = new Image();
+  image.src = source;
   await image.decode();
-  if (image.src !== source || !image.naturalWidth || !image.naturalHeight) {
+  if (!image.naturalWidth || !image.naturalHeight) {
     throw new Error("Gambar design tidak tersedia.");
   }
   const scale = Math.min(1, 1000 / Math.max(image.naturalWidth, image.naturalHeight));
@@ -240,10 +242,8 @@ export async function downloadSizingWorkbook(jobName, rows, image, shirtType) {
 }
 
 export async function downloadCartSizingWorkbook(jobName, orders) {
-  const withPictures = await Promise.all(orders.map(async (order) => {
-    const image = new Image();
-    image.src = order.image;
-    return { ...order, picture: await capturePicture(image) };
-  }));
+  const withPictures = await Promise.all(orders.map(async (order) => ({
+    ...order, picture: await capturePicture(order.image),
+  })));
   downloadWorkbook(createCartSizingWorkbook(jobName, withPictures), jobName, "Sizing List");
 }

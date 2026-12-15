@@ -153,6 +153,7 @@
 .shirt-type:not(:disabled) { cursor: pointer; }
 .shirt-type:not(:disabled):hover { border-color: #f37085; }
 .shirt-type:disabled { opacity: .56; cursor: default; }
+.design-image-missing { margin: 0; padding: 42px 16px; color: var(--muted); text-align: center; }
 .cart-design { min-width: 0; display: grid; gap: 4px; }
 .cart-shirt-type { font-size: .8125rem; color: var(--muted); }
 .order-heading .order-shirt-type { margin: 6px 0 0; }
