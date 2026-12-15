@@ -9,10 +9,10 @@
   <link rel="stylesheet" href="assets/style.css">
   <script src="config.js" defer></script>
   <script src="catalog-data.js" defer></script>
-  <link rel="stylesheet" href="assets/order-admin.css?v=5">
-  <script src="assets/catalog-page.js?v=2" defer></script>
+  <link rel="stylesheet" href="assets/order-admin.css?v=7">
+  <script src="assets/catalog-page.js?v=7" defer></script>
   <script src="assets/order-config.js" defer></script>
-  <script src="assets/order-admin.js?v=6" defer></script>
+  <script src="assets/order-admin.js?v=7" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#katalog">Langkau ke katalog</a>
@@ -68,7 +68,8 @@
         <span aria-hidden="true">×</span>
       </button>
       <div class="dialog-image">
-        <img id="design-image" alt="">
+        <img id="design-image" alt="" hidden>
+        <p id="design-image-missing" class="design-image-missing" hidden>Gambar belum dimuat naik.</p>
       </div>
       <div class="dialog-copy">
         <span class="sample-tag" id="design-sample" hidden>Mockup contoh</span>
